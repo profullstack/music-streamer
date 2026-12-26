@@ -50,7 +50,8 @@ describe('seedbox provisioner', () => {
       const r = spawnSync('bash', ['-c', 'exec -a "c0mpute plugin install torlink" bash -s'], { input: body, encoding: 'utf8', timeout: 30_000 });
       expect(r.stdout).toContain('STRAY_DEAD');
       expect(r.stdout).toContain('PARENT_SURVIVED');
-    });
+      // As long as the shell above gets: walking a busy box's processes takes a while.
+    }, 35_000);
 
     it('installs the torlink fork (with the concurrency cap) and enforces Node >= 22', () => {
       // @latest so a cached global actually upgrades.

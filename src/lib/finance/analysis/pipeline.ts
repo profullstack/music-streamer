@@ -6,7 +6,6 @@
  * injectable interface so this is unit-testable without the network.
  */
 
-import OpenAI from 'openai';
 import type { AiRouter } from '@profullstack/ai-providers';
 import { c0mputeJson } from '@/lib/ai/c0mpute';
 import { estimateCostUsd } from './cost';
@@ -19,9 +18,9 @@ export interface LLMCompletion {
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
-  /** OpenAI finish_reason — 'length' means the budget was exhausted (truncated). */
+  /** finish_reason — 'length' means the budget was exhausted (truncated). */
   finishReason?: string;
-  /** Set when the token price does not apply: c0mpute is not billed per OpenAI token. */
+  /** Set when the token price does not apply: c0mpute is not billed per token here. */
   costUsd?: number;
 }
 
@@ -29,8 +28,9 @@ export interface ReportLLM {
   complete(opts: { system: string; user: string; model: string; maxTokens: number }): Promise<LLMCompletion>;
 }
 
+/** What a report is labelled and cached under. c0mpute picks the model itself. */
 export function getReportModel(): string {
-  return process.env.FINANCE_OPENAI_MODEL ?? 'gpt-5.5';
+  return 'c0mpute';
 }
 
 export function getFreshnessHours(): number {
@@ -39,56 +39,22 @@ export function getFreshnessHours(): number {
   return Number.isFinite(n) && n > 0 ? n : 24;
 }
 
-/** Adapter wrapping the real OpenAI SDK behind the ReportLLM interface. */
-export function createOpenAIReportLLM(apiKey: string): ReportLLM {
-  const client = new OpenAI({ apiKey });
-  return {
-    async complete({ system, user, model, maxTokens }) {
-      const completion = await client.chat.completions.create(
-        {
-          model,
-          messages: [
-            { role: 'system', content: system },
-            { role: 'user', content: user },
-          ],
-          response_format: { type: 'json_object' },
-          max_completion_tokens: maxTokens,
-          // NB: gpt-5.x reasoning models only support the default temperature (1);
-          // passing a custom value returns a 400. So we omit it.
-        },
-        { timeout: 90_000 },
-      );
-      return {
-        content: completion.choices[0]?.message?.content ?? '',
-        promptTokens: completion.usage?.prompt_tokens ?? 0,
-        completionTokens: completion.usage?.completion_tokens ?? 0,
-        totalTokens: completion.usage?.total_tokens ?? 0,
-        finishReason: completion.choices[0]?.finish_reason,
-      };
-    },
-  };
-}
-
-/** c0mpute first, then OpenAI when a key is set. The route gates on either. */
-export function createReportLLM(apiKey?: string, ai?: AiRouter): ReportLLM {
-  const paid = apiKey ? createOpenAIReportLLM(apiKey) : null;
+/** Writes on c0mpute only. */
+export function createReportLLM(ai?: AiRouter): ReportLLM {
   return {
     async complete(opts) {
       const answer = await c0mputeJson(
         { system: opts.system, user: opts.user, maxTokens: opts.maxTokens, feature: 'finance.report' },
         ai,
       );
-      if (answer) {
-        return {
-          content: answer.text,
-          promptTokens: answer.inputTokens,
-          completionTokens: answer.outputTokens,
-          totalTokens: answer.inputTokens + answer.outputTokens,
-          costUsd: 0,
-        };
-      }
-      if (!paid) throw new Error('AI service unavailable');
-      return paid.complete(opts);
+      if (!answer) throw new Error('AI service unavailable');
+      return {
+        content: answer.text,
+        promptTokens: answer.inputTokens,
+        completionTokens: answer.outputTokens,
+        totalTokens: answer.inputTokens + answer.outputTokens,
+        costUsd: 0,
+      };
     },
   };
 }

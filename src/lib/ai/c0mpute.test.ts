@@ -36,7 +36,7 @@ describe('c0mputeJson', () => {
     expect(out?.text).toBe('{"a":1}');
   });
 
-  it('answers null on a failure or an empty answer, so the caller runs its vendor path', async () => {
+  it('answers null on a failure or an empty answer, so the caller can say so', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(await c0mputeJson(request, failing)).toBeNull();
     expect(await c0mputeJson(request, answering('no json here'))).toBeNull();
@@ -55,14 +55,14 @@ describe('createReportLLM', () => {
   });
 
   it('prices a c0mpute answer at nothing on the spend ledger', async () => {
-    const opts = { system: 's', user: 'u', model: 'gpt-5.5', maxTokens: 10 };
-    const out = await createReportLLM(undefined, answering('{"a":1}')).complete(opts);
+    const opts = { system: 's', user: 'u', model: 'c0mpute', maxTokens: 10 };
+    const out = await createReportLLM(answering('{"a":1}')).complete(opts);
     expect(out).toMatchObject({ content: '{"a":1}', totalTokens: 5, costUsd: 0 });
   });
 
-  it('says so when c0mpute failed and there is no paid key', async () => {
+  it('says so when c0mpute failed', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const opts = { system: 's', user: 'u', model: 'gpt-5.5', maxTokens: 10 };
-    await expect(createReportLLM(undefined, failing).complete(opts)).rejects.toThrow('AI service unavailable');
+    const opts = { system: 's', user: 'u', model: 'c0mpute', maxTokens: 10 };
+    await expect(createReportLLM(failing).complete(opts)).rejects.toThrow('AI service unavailable');
   });
 });

@@ -70,7 +70,6 @@ export async function POST(req: NextRequest) {
         bannedTerms: integration.banned_terms ?? [],
       },
       minQualityScore: integration.min_quality_score ?? undefined,
-      anthropicApiKey: process.env.ANTHROPIC_API_KEY ?? undefined,
     },
   );
   if (!gate.ok) {

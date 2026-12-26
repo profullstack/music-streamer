@@ -45,8 +45,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const prompt = (typeof body?.prompt === 'string' ? body.prompt.trim() : '').slice(0, MAX_PROMPT_LENGTH)
     || DEFAULT_OPPORTUNITIES_PROMPT;
 
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey && !c0mputeEnabled()) {
+  if (!c0mputeEnabled()) {
     return NextResponse.json({ error: 'AI service not configured' }, { status: 503 });
   }
 
@@ -71,7 +70,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   try {
-    const llm = createReportLLM(apiKey);
+    const llm = createReportLLM();
     const result = await generateOpportunities({ prompt, llm, model });
 
     await logRun({

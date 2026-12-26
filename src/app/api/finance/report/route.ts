@@ -82,8 +82,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ report: cached, cached: true });
   }
 
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey && !c0mputeEnabled()) {
+  if (!c0mputeEnabled()) {
     return NextResponse.json({ error: 'AI service not configured' }, { status: 503 });
   }
 
@@ -105,7 +104,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     ]);
 
     const inputs = buildReportInputs({ symbol, quote, candles });
-    const llm = createReportLLM(apiKey);
+    const llm = createReportLLM();
     const report = await generateReport({ inputs, llm, model });
 
     await saveReport(report, profileId);
