@@ -16,25 +16,25 @@ import { useEffect, useState } from 'react';
 const STORAGE_KEY = 'promo-4kmedia-dismissed';
 
 export function PromoBanner(): React.ReactElement | null {
-  // Render nothing on the server and on first client paint, then reveal if the
-  // visitor has not dismissed it. Avoids a hydration mismatch and a flash of a
-  // banner the visitor already closed.
-  const [visible, setVisible] = useState(false);
+  // Rendered on the server and on first client paint so the banner is present
+  // in the initial HTML (works without JS, visible to crawlers). After mount we
+  // hide it if the visitor already dismissed it. Starting visible on both server
+  // and first client render keeps hydration in sync.
+  const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
     try {
-      if (window.localStorage.getItem(STORAGE_KEY) !== '1') {
-        setVisible(true);
+      if (window.localStorage.getItem(STORAGE_KEY) === '1') {
+        setDismissed(true);
       }
     } catch {
-      // localStorage unavailable (private mode, blocked): show the banner,
+      // localStorage unavailable (private mode, blocked): leave the banner up,
       // it just will not remember being dismissed.
-      setVisible(true);
     }
   }, []);
 
   function dismiss(): void {
-    setVisible(false);
+    setDismissed(true);
     try {
       window.localStorage.setItem(STORAGE_KEY, '1');
     } catch {
@@ -42,7 +42,7 @@ export function PromoBanner(): React.ReactElement | null {
     }
   }
 
-  if (!visible) {
+  if (dismissed) {
     return null;
   }
 
