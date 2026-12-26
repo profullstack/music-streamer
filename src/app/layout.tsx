@@ -6,6 +6,7 @@ import './globals.css';
 import { TvLayoutProvider } from '@/components/layout';
 import { Providers } from '@/components/providers';
 import { PitFooter } from '@/components/layout/pit-footer';
+import { PromoBanner } from '@/components/layout/promo-banner';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteFooterProvider } from '@/components/layout/site-footer-context';
 
@@ -135,6 +136,8 @@ export default function RootLayout({ children }: RootLayoutProps): React.ReactEl
         />
       </head>
       <body className="min-h-screen bg-bg-primary font-sans antialiased">
+        {/* 4K Media promo banner — first visible element, above the header */}
+        <PromoBanner />
         <Providers>
           <TvLayoutProvider>
             <ReferralProvider>
