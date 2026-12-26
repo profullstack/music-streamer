@@ -1,15 +1,13 @@
 /**
  * News Article Summarization API Route
  *
- * Server-side endpoint that summarizes news articles, c0mpute first with
- * OpenAI as the fallback.
+ * Server-side endpoint that summarizes news articles on c0mpute.
  * Uses the shared article extractor which falls back to Puppeteer
  * for sites that block regular fetch requests.
  * Only available to users with premium/trial/family subscription tiers.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import OpenAI from 'openai';
 import { c0mputeEnabled, c0mputeJson } from '@/lib/ai/c0mpute';
 import { getCurrentUser } from '@/lib/auth';
 import { getSubscriptionRepository } from '@/lib/subscription';
@@ -59,10 +57,8 @@ export async function POST(
       );
     }
 
-    // c0mpute needs no key of ours to be configured; OpenAI is the fallback
-    const openaiApiKey = process.env.OPENAI_API_KEY;
-    if (!openaiApiKey && !c0mputeEnabled()) {
-      console.error('OPENAI_API_KEY not configured');
+    if (!c0mputeEnabled()) {
+      console.error('[Summarize] c0mpute is disabled');
       return NextResponse.json(
         { success: false, error: 'AI service not configured' },
         { status: 500 }
@@ -146,7 +142,7 @@ export async function POST(
     }
     console.log('[Summarize] Article content length:', articleText.length);
 
-    // Truncate content if too long (OpenAI has token limits)
+    // Truncate content if too long (small models read slowly)
     const maxContentLength = 15000;
     const truncatedContent = articleText.length > maxContentLength
       ? articleText.substring(0, maxContentLength) + '...'
@@ -180,54 +176,21 @@ Author: ${articleByline || 'Unknown'}
 Content:
 ${truncatedContent}`;
 
-    // c0mpute first. Its failure leaves the OpenAI path exactly as it was.
     const answer = await c0mputeJson({
       system: systemPrompt,
       user: userPrompt,
       maxTokens: 1500,
       feature: 'news.summarize',
     });
-    let content = answer?.text;
-    if (!content) {
-      if (!openaiApiKey) {
-        return NextResponse.json(
-          { success: false, error: 'Failed to generate summary' },
-          { status: 500 }
-        );
-      }
-      const openai = new OpenAI({ apiKey: openaiApiKey });
-      // Call OpenAI API with timeout
-      console.log('[Summarize] Calling OpenAI API...');
-      const completion = await openai.chat.completions.create(
-        {
-          model: 'gpt-5.5',
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-          response_format: { type: 'json_object' },
-          max_completion_tokens: 1500,
-          reasoning_effort: 'high',
-          // gpt-5.x reasoning models only support the default temperature (1);
-          // passing a custom value returns a 400.
-        },
-        {
-          timeout: 60000, // 60 second timeout
-        }
-      );
-      console.log('[Summarize] OpenAI response received');
-
-      content = completion.choices[0]?.message?.content ?? undefined;
-    }
-    if (!content) {
+    if (!answer) {
       return NextResponse.json(
-        { success: false, error: 'Failed to generate summary' },
-        { status: 500 }
+        { success: false, error: 'The AI is busy right now. Please try again in a minute.' },
+        { status: 503 }
       );
     }
 
     // Parse the response
-    const summaryData = JSON.parse(content) as ArticleSummary;
+    const summaryData = JSON.parse(answer.text) as ArticleSummary;
 
     // Validate required fields
     if (!summaryData.title || !summaryData.summary) {
@@ -238,8 +201,8 @@ ${truncatedContent}`;
     }
 
     // Ensure arrays exist
-    summaryData.keyPoints = summaryData.keyPoints || [];
-    summaryData.images = summaryData.images || [];
+    summaryData.keyPoints = Array.isArray(summaryData.keyPoints) ? summaryData.keyPoints : [];
+    summaryData.images = Array.isArray(summaryData.images) ? summaryData.images : [];
 
     // Cache the summary for 8 hours to avoid repeated AI costs
     await summaryCache.set(url, summaryData);
@@ -252,23 +215,6 @@ ${truncatedContent}`;
     });
   } catch (error) {
     console.error('Article summarization error:', error);
-
-    // Handle OpenAI-specific errors
-    if (error instanceof OpenAI.APIError) {
-      console.error('OpenAI API Error:', {
-        status: error.status,
-        message: error.message,
-        code: error.code,
-      });
-      return NextResponse.json(
-        { success: false, error: `AI service error: ${error.message}` },
-        { status: 503 }
-      );
-    }
-
-    // Log the full error for debugging
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-    console.error('Non-OpenAI error:', errorMessage);
 
     return NextResponse.json(
       { success: false, error: 'Failed to summarize article' },

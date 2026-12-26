@@ -1,9 +1,7 @@
 /**
- * c0mpute first for text and JSON.
- *
- * Callers keep their own vendor code as the fallback, so the package's paid
- * providers stay out of it and this answers null instead of throwing: every
- * caller then runs exactly the path it ran before, failures included.
+ * c0mpute for text and JSON: the only AI this app calls. There is no paid
+ * fallback. The router tries each c0mpute model in turn, and this answers null
+ * when none could, so the caller can say the AI is unavailable.
  */
 
 import { createAiProviders, extractJson, type AiRouter } from '@profullstack/ai-providers';

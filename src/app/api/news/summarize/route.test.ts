@@ -2,7 +2,7 @@
  * News Summarize API Route Tests
  *
  * Tests for the article summarization endpoint that uses
- * the article extractor (with Puppeteer fallback) and OpenAI for summarization.
+ * the article extractor (with Puppeteer fallback) and c0mpute for summarization.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -10,7 +10,7 @@ import { NextRequest } from 'next/server';
 
 // Use vi.hoisted to define mocks that will be used in vi.mock
 const mocks = vi.hoisted(() => {
-  const mockOpenAICreate = vi.fn();
+  const mockC0mpute = vi.fn();
   const mockGetCurrentUser = vi.fn();
   const mockGetSubscriptionStatus = vi.fn();
   const mockExtractArticle = vi.fn();
@@ -19,34 +19,10 @@ const mocks = vi.hoisted(() => {
   const mockContentCacheGet = vi.fn();
   const mockContentCacheSet = vi.fn();
 
-  class MockAPIError extends Error {
-    status: number;
-    code?: string;
-    constructor(status: number, message: string) {
-      super(message);
-      this.name = 'APIError';
-      this.status = status;
-    }
-  }
-
-  // Create the OpenAI mock class
-  function MockOpenAI() {
-    return {
-      chat: {
-        completions: {
-          create: mockOpenAICreate,
-        },
-      },
-    };
-  }
-  MockOpenAI.APIError = MockAPIError;
-
   return {
-    mockOpenAICreate,
-    MockAPIError,
+    mockC0mpute,
     mockGetCurrentUser,
     mockGetSubscriptionStatus,
-    MockOpenAI,
     mockExtractArticle,
     mockSummaryCacheGet,
     mockSummaryCacheSet,
@@ -57,11 +33,9 @@ const mocks = vi.hoisted(() => {
 
 // Destructure for convenience
 const {
-  mockOpenAICreate,
-  MockAPIError,
+  mockC0mpute,
   mockGetCurrentUser,
   mockGetSubscriptionStatus,
-  MockOpenAI,
   mockExtractArticle,
   mockSummaryCacheGet,
   mockSummaryCacheSet,
@@ -81,9 +55,10 @@ vi.mock('@/lib/subscription', () => ({
   }),
 }));
 
-// Mock OpenAI
-vi.mock('openai', () => ({
-  default: mocks.MockOpenAI,
+// Mock c0mpute
+vi.mock('@/lib/ai/c0mpute', () => ({
+  c0mputeEnabled: () => process.env.C0MPUTE_DISABLED !== '1',
+  c0mputeJson: mocks.mockC0mpute,
 }));
 
 // Mock summary cache
@@ -118,8 +93,8 @@ const originalEnv = process.env;
 
 describe('News Summarize API Route', () => {
   beforeEach(() => {
-    process.env = { ...originalEnv, OPENAI_API_KEY: 'test-openai-key', C0MPUTE_DISABLED: '1' };
-    mockOpenAICreate.mockReset();
+    process.env = { ...originalEnv, C0MPUTE_DISABLED: '' };
+    mockC0mpute.mockReset();
     mockGetCurrentUser.mockReset();
     mockGetSubscriptionStatus.mockReset();
     mockExtractArticle.mockReset();
@@ -163,23 +138,17 @@ describe('News Summarize API Route', () => {
     fetchMethod: 'fetch' as const,
   };
 
-  const mockOpenAIResponse = {
-    choices: [
-      {
-        message: {
-          content: JSON.stringify({
-            title: 'Test Article Title',
-            summary: 'This is a summary of the test article discussing important topics.',
-            keyPoints: ['Key point 1', 'Key point 2', 'Key point 3'],
-            images: [],
-            publishedDate: null,
-            author: 'John Doe',
-            source: 'example.com',
-          }),
-        },
-      },
-    ],
-  };
+  const mockAnswer = {
+        text: JSON.stringify({
+          title: 'Test Article Title',
+          summary: 'This is a summary of the test article discussing important topics.',
+          keyPoints: ['Key point 1', 'Key point 2', 'Key point 3'],
+          images: [],
+          publishedDate: null,
+          author: 'John Doe',
+          source: 'example.com',
+        }),
+      };
 
   describe('Authentication', () => {
     it('should return 401 when user is not authenticated', async () => {
@@ -224,9 +193,9 @@ describe('News Summarize API Route', () => {
     });
   });
 
-  describe('OpenAI Configuration', () => {
-    it('should return 500 when OPENAI_API_KEY is not configured', async () => {
-      delete process.env.OPENAI_API_KEY;
+  describe('AI Configuration', () => {
+    it('should return 500 when c0mpute is disabled', async () => {
+      process.env.C0MPUTE_DISABLED = '1';
 
       const { POST } = await import('./route');
       const request = createRequest({ url: 'https://example.com/article' });
@@ -296,9 +265,9 @@ describe('News Summarize API Route', () => {
       expect(data.success).toBe(true);
       expect(data.cached).toBe(true);
       expect(data.data).toEqual(cachedSummary);
-      // Should not call extractor or OpenAI
+      // Should not call extractor or c0mpute
       expect(mockExtractArticle).not.toHaveBeenCalled();
-      expect(mockOpenAICreate).not.toHaveBeenCalled();
+      expect(mockC0mpute).not.toHaveBeenCalled();
     });
 
     it('should cache summary after successful generation', async () => {
@@ -306,7 +275,7 @@ describe('News Summarize API Route', () => {
         success: true,
         content: mockExtractedContent,
       });
-      mockOpenAICreate.mockResolvedValue(mockOpenAIResponse);
+      mockC0mpute.mockResolvedValue(mockAnswer);
 
       const { POST } = await import('./route');
       const request = createRequest({ url: 'https://example.com/article' });
@@ -325,7 +294,7 @@ describe('News Summarize API Route', () => {
   describe('Content Caching', () => {
     it('should use cached content when available', async () => {
       mockContentCacheGet.mockResolvedValue(mockExtractedContent);
-      mockOpenAICreate.mockResolvedValue(mockOpenAIResponse);
+      mockC0mpute.mockResolvedValue(mockAnswer);
 
       const { POST } = await import('./route');
       const request = createRequest({ url: 'https://example.com/article' });
@@ -334,8 +303,8 @@ describe('News Summarize API Route', () => {
       expect(response.status).toBe(200);
       // Should not call extractor when content is cached
       expect(mockExtractArticle).not.toHaveBeenCalled();
-      // Should still call OpenAI for summarization
-      expect(mockOpenAICreate).toHaveBeenCalled();
+      // Should still call c0mpute for summarization
+      expect(mockC0mpute).toHaveBeenCalled();
     });
 
     it('should cache content after extraction', async () => {
@@ -343,7 +312,7 @@ describe('News Summarize API Route', () => {
         success: true,
         content: mockExtractedContent,
       });
-      mockOpenAICreate.mockResolvedValue(mockOpenAIResponse);
+      mockC0mpute.mockResolvedValue(mockAnswer);
 
       const { POST } = await import('./route');
       const request = createRequest({ url: 'https://example.com/article' });
@@ -362,7 +331,7 @@ describe('News Summarize API Route', () => {
         success: true,
         content: mockExtractedContent,
       });
-      mockOpenAICreate.mockResolvedValue(mockOpenAIResponse);
+      mockC0mpute.mockResolvedValue(mockAnswer);
 
       const { POST } = await import('./route');
       const request = createRequest({ url: 'https://example.com/article' });
@@ -414,7 +383,7 @@ describe('News Summarize API Route', () => {
         success: true,
         content: puppeteerContent,
       });
-      mockOpenAICreate.mockResolvedValue(mockOpenAIResponse);
+      mockC0mpute.mockResolvedValue(mockAnswer);
 
       const { POST } = await import('./route');
       const request = createRequest({ url: 'https://example.com/403-blocked' });
@@ -440,7 +409,7 @@ describe('News Summarize API Route', () => {
     });
 
     it('should return summary on success', async () => {
-      mockOpenAICreate.mockResolvedValue(mockOpenAIResponse);
+      mockC0mpute.mockResolvedValue(mockAnswer);
 
       const { POST } = await import('./route');
       const request = createRequest({ url: 'https://example.com/article' });
@@ -460,57 +429,28 @@ describe('News Summarize API Route', () => {
       });
     });
 
-    it('should call OpenAI with correct parameters', async () => {
-      mockOpenAICreate.mockResolvedValue(mockOpenAIResponse);
-
-      const { POST } = await import('./route');
-      const request = createRequest({ url: 'https://example.com/article' });
-      await POST(request);
-
-      expect(mockOpenAICreate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          model: 'gpt-5.5',
-          response_format: { type: 'json_object' },
-          max_completion_tokens: 1500,
-          reasoning_effort: 'high',
-        }),
-        expect.objectContaining({
-          timeout: 60000,
-        })
-      );
-      // gpt-5.x reasoning models reject a custom temperature; we must not send one.
-      expect(mockOpenAICreate.mock.calls[0][0]).not.toHaveProperty('temperature');
-    });
-
     it('should include article content in the prompt', async () => {
-      mockOpenAICreate.mockResolvedValue(mockOpenAIResponse);
+      mockC0mpute.mockResolvedValue(mockAnswer);
 
       const { POST } = await import('./route');
       const request = createRequest({ url: 'https://example.com/article' });
       await POST(request);
 
-      const callArgs = mockOpenAICreate.mock.calls[0][0];
-      const userMessage = callArgs.messages.find((m: { role: string }) => m.role === 'user');
-      expect(userMessage.content).toContain('Content:');
-      expect(userMessage.content).toContain('first paragraph');
+      const { user } = mockC0mpute.mock.calls[0][0];
+      expect(user).toContain('Content:');
+      expect(user).toContain('first paragraph');
     });
 
     it('should ensure keyPoints array exists even if empty', async () => {
-      mockOpenAICreate.mockResolvedValue({
-        choices: [
-          {
-            message: {
-              content: JSON.stringify({
-                title: 'Test',
-                summary: 'Summary text',
-                images: [],
-                publishedDate: null,
-                author: null,
-                source: 'example.com',
-              }),
-            },
-          },
-        ],
+      mockC0mpute.mockResolvedValue({
+        text: JSON.stringify({
+          title: 'Test',
+          summary: 'Summary text',
+          images: [],
+          publishedDate: null,
+          author: null,
+          source: 'example.com',
+        }),
       });
 
       const { POST } = await import('./route');
@@ -523,21 +463,15 @@ describe('News Summarize API Route', () => {
     });
 
     it('should ensure images array exists even if empty', async () => {
-      mockOpenAICreate.mockResolvedValue({
-        choices: [
-          {
-            message: {
-              content: JSON.stringify({
-                title: 'Test',
-                summary: 'Summary text',
-                keyPoints: ['Point 1'],
-                publishedDate: null,
-                author: null,
-                source: 'example.com',
-              }),
-            },
-          },
-        ],
+      mockC0mpute.mockResolvedValue({
+        text: JSON.stringify({
+          title: 'Test',
+          summary: 'Summary text',
+          keyPoints: ['Point 1'],
+          publishedDate: null,
+          author: null,
+          source: 'example.com',
+        }),
       });
 
       const { POST } = await import('./route');
@@ -550,7 +484,7 @@ describe('News Summarize API Route', () => {
     });
   });
 
-  describe('OpenAI Error Handling', () => {
+  describe('AI Error Handling', () => {
     beforeEach(() => {
       mockExtractArticle.mockResolvedValue({
         success: true,
@@ -558,73 +492,8 @@ describe('News Summarize API Route', () => {
       });
     });
 
-    it('should return 500 when OpenAI returns no content', async () => {
-      mockOpenAICreate.mockResolvedValue({
-        choices: [{ message: { content: null } }],
-      });
-
-      const { POST } = await import('./route');
-      const request = createRequest({ url: 'https://example.com/article' });
-      const response = await POST(request);
-      const data = await response.json();
-
-      expect(response.status).toBe(500);
-      expect(data.success).toBe(false);
-      expect(data.error).toBe('Failed to generate summary');
-    });
-
-    it('should return 500 when OpenAI response is missing title', async () => {
-      mockOpenAICreate.mockResolvedValue({
-        choices: [
-          {
-            message: {
-              content: JSON.stringify({
-                summary: 'Summary without title',
-                keyPoints: [],
-                images: [],
-              }),
-            },
-          },
-        ],
-      });
-
-      const { POST } = await import('./route');
-      const request = createRequest({ url: 'https://example.com/article' });
-      const response = await POST(request);
-      const data = await response.json();
-
-      expect(response.status).toBe(500);
-      expect(data.success).toBe(false);
-      expect(data.error).toBe('Invalid summary generated');
-    });
-
-    it('should return 500 when OpenAI response is missing summary', async () => {
-      mockOpenAICreate.mockResolvedValue({
-        choices: [
-          {
-            message: {
-              content: JSON.stringify({
-                title: 'Title without summary',
-                keyPoints: [],
-                images: [],
-              }),
-            },
-          },
-        ],
-      });
-
-      const { POST } = await import('./route');
-      const request = createRequest({ url: 'https://example.com/article' });
-      const response = await POST(request);
-      const data = await response.json();
-
-      expect(response.status).toBe(500);
-      expect(data.success).toBe(false);
-      expect(data.error).toBe('Invalid summary generated');
-    });
-
-    it('should return 503 when OpenAI API throws an APIError', async () => {
-      mockOpenAICreate.mockRejectedValue(new MockAPIError(429, 'Rate limit exceeded'));
+    it('should return 503 when no c0mpute model could answer', async () => {
+      mockC0mpute.mockResolvedValue(null);
 
       const { POST } = await import('./route');
       const request = createRequest({ url: 'https://example.com/article' });
@@ -633,11 +502,49 @@ describe('News Summarize API Route', () => {
 
       expect(response.status).toBe(503);
       expect(data.success).toBe(false);
-      expect(data.error).toContain('AI service error');
+      expect(data.error).toContain('try again');
     });
 
-    it('should return 500 for non-OpenAI errors', async () => {
-      mockOpenAICreate.mockRejectedValue(new Error('Unknown error'));
+    it('should return 500 when the answer is missing title', async () => {
+      mockC0mpute.mockResolvedValue({
+        text: JSON.stringify({
+          summary: 'Summary without title',
+          keyPoints: [],
+          images: [],
+        }),
+      });
+
+      const { POST } = await import('./route');
+      const request = createRequest({ url: 'https://example.com/article' });
+      const response = await POST(request);
+      const data = await response.json();
+
+      expect(response.status).toBe(500);
+      expect(data.success).toBe(false);
+      expect(data.error).toBe('Invalid summary generated');
+    });
+
+    it('should return 500 when the answer is missing summary', async () => {
+      mockC0mpute.mockResolvedValue({
+        text: JSON.stringify({
+          title: 'Title without summary',
+          keyPoints: [],
+          images: [],
+        }),
+      });
+
+      const { POST } = await import('./route');
+      const request = createRequest({ url: 'https://example.com/article' });
+      const response = await POST(request);
+      const data = await response.json();
+
+      expect(response.status).toBe(500);
+      expect(data.success).toBe(false);
+      expect(data.error).toBe('Invalid summary generated');
+    });
+
+    it('should return 500 for unexpected errors', async () => {
+      mockC0mpute.mockRejectedValue(new Error('Unknown error'));
 
       const { POST } = await import('./route');
       const request = createRequest({ url: 'https://example.com/article' });
@@ -663,18 +570,17 @@ describe('News Summarize API Route', () => {
         success: true,
         content: longContent,
       });
-      mockOpenAICreate.mockResolvedValue(mockOpenAIResponse);
+      mockC0mpute.mockResolvedValue(mockAnswer);
 
       const { POST } = await import('./route');
       const request = createRequest({ url: 'https://example.com/article' });
       await POST(request);
 
-      const callArgs = mockOpenAICreate.mock.calls[0][0];
-      const userMessage = callArgs.messages.find((m: { role: string }) => m.role === 'user');
+      const { user } = mockC0mpute.mock.calls[0][0];
       // Content should be truncated and end with '...'
-      expect(userMessage.content).toContain('...');
+      expect(user).toContain('...');
       // Should be around 15000 chars max for the content portion
-      expect(userMessage.content.length).toBeLessThan(20000);
+      expect(user.length).toBeLessThan(20000);
     });
   });
 });

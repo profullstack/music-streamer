@@ -9,7 +9,6 @@ export {
   generateReport,
   getReportModel,
   getFreshnessHours,
-  createOpenAIReportLLM,
   createReportLLM,
   ReportGenerationError,
   type ReportLLM,

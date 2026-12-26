@@ -1,7 +1,7 @@
 /**
  * Live translated audio for VOD playback (@profullstack/live-translate):
  * the viewer's browser sends the playing title's audio, ElevenLabs Scribe
- * hears it, Gemini translates it and ElevenLabs Flash re-voices it.
+ * hears it, c0mpute translates it and ElevenLabs Flash re-voices it.
  *
  * Sold as nixamp sells it (./passes.ts): free daily sessions, then prepaid
  * passes. The provider budgets below are a second brake on top, small because
@@ -9,10 +9,10 @@
  */
 import { LiveVoice, SpeechError } from '@profullstack/live-translate';
 
-import { GeminiTranslator } from './gemini';
+import { C0mputeTranslator } from './c0mpute';
 import { getPasses, translationAvailable } from './passes';
 
-export { GeminiTranslator } from './gemini';
+export { C0mputeTranslator } from './c0mpute';
 export { getPasses, passesReturningTo, isTranslationPayment, RETURN_PATH } from './passes';
 export { SpeechError };
 
@@ -22,7 +22,7 @@ const num = (name: string, fallback: number): number => {
 };
 
 let voice: LiveVoice | null = null;
-let translator: GeminiTranslator | null = null;
+let translator: C0mputeTranslator | null = null;
 
 export function getLiveVoice(): LiveVoice {
   voice ??= new LiveVoice({
@@ -37,8 +37,8 @@ export function getLiveVoice(): LiveVoice {
   return voice;
 }
 
-export function getTranslator(): GeminiTranslator {
-  translator ??= new GeminiTranslator();
+export function getTranslator(): C0mputeTranslator {
+  translator ??= new C0mputeTranslator();
   return translator;
 }
 
